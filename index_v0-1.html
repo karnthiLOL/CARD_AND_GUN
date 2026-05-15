@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CARD AND GUN</title>
+    <style>
+        :root { --primary:#4ecca3; --danger:#e94560; --dark:#1a1a2e; --card-bg:#16213e; --accent:#f1c40f; }
+        body { font-family:'Segoe UI', Tahoma, sans-serif; background:var(--dark); color:white; margin:0; display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+        .hidden { display:none !important; }
+        .btn { padding:10px 15px; border:none; border-radius:8px; cursor:pointer; font-weight:bold; transition:0.2s; font-size:0.95em; }
+        .btn-primary { background:var(--primary); color:#1a1a2e; } .btn-danger { background:var(--danger); color:white; }
+        .btn-action { background:var(--accent); color:#000; } .btn-sm { padding:5px 10px; font-size:0.8em; }
+        .btn:disabled { opacity:0.4; cursor:not-allowed; }
+        
+        #lang-selector { position: absolute; top: 15px; right: 15px; background: rgba(0,0,0,0.5); border: 1px solid var(--primary); color: white; padding: 5px 10px; border-radius: 5px; z-index: 5000; cursor: pointer; }
+
+        /* Auth & Admin */
+        .full-screen { position:fixed; inset:0; background:var(--dark); z-index:1000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:20px; overflow-y:auto; }
+        .box { background:var(--card-bg); padding:30px; border-radius:20px; border:2px solid var(--primary); width:100%; max-width:420px; text-align:center; box-sizing:border-box; position:relative; }
+        .input-group { position:relative; margin:10px 0; }
+        input, select { padding:12px; border-radius:8px; border:none; width:100%; background:#0f3460; color:white; box-sizing:border-box; }
+        .toggle-pass { position:absolute; right:10px; top:50%; transform:translateY(-50%); cursor:pointer; opacity:0.7; }
+        .room-list, .admin-list { background:rgba(0,0,0,0.3); border-radius:10px; max-height:250px; overflow-y:auto; margin:15px 0; padding:10px; }
+        .list-item { background:#0f3460; padding:12px; margin-bottom:10px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; border:1px solid #333; text-align:left; }
+        .status-online { color:var(--primary); } .status-offline { color:#888; } .status-playing { color:var(--accent); }
+
+        .lang-flags { margin-top: 15px; display: flex; gap: 15px; justify-content: center; }
+        .lang-flags span { font-size: 2.2em; cursor: pointer; transition: 0.2s; opacity: 0.4; filter: grayscale(100%); }
+        .lang-flags span:hover { transform: scale(1.15); opacity: 0.8; filter: grayscale(50%); }
+        .lang-flags span.active { opacity: 1; filter: grayscale(0%); transform: scale(1.2); }
+        .rank-badge { color: var(--accent); font-size: 0.85em; font-weight: bold; margin-left: 5px; }
+
+        /* Game Layout */
+        #game-container { display:flex; flex-direction:row; height:100%; width:100%; overflow:hidden; }
+        .sidebar { width:280px; background:#0f3460; padding:20px; border-right:2px solid var(--primary); display:flex; flex-direction:column; gap:15px; flex-shrink:0; overflow:hidden; box-sizing:border-box; }
+        .log-box { flex-grow:1; background:rgba(0,0,0,0.3); border-radius:10px; padding:10px; font-size:0.85em; overflow-y:auto; border:1px solid #333; line-height:1.5; color:#ddd; word-break:break-word; }
+        #my-stats-box { background:rgba(255,255,255,0.1); padding:15px; border-radius:10px; }
+        .main-game { flex-grow:1; padding:20px; display:flex; flex-direction:column; gap:15px; text-align:center; overflow-y:auto; position:relative; box-sizing:border-box; }
+        
+        @media (max-width: 850px) {
+            #game-container { flex-direction:column; }
+            .sidebar { width:100%; height:30dvh; max-height:250px; flex-direction:row; border-right:none; border-bottom:2px solid var(--primary); padding:10px; }
+            .sidebar h3, #my-stats-title { display:none; }
+            .log-box { flex:1; margin:0; font-size:0.75em; padding:8px; border-radius:8px; }
+            #my-stats-box { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:5px; padding:10px; align-items:center; }
+            .sidebar > .btn-danger { display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; text-orientation:mixed; padding:5px; font-size:0.8em; border-radius:8px; }
+            .main-game { height:70dvh; padding:10px; gap:10px; }
+            .action-panel { flex-direction:column !important; }
+            .action-row { display:flex; gap:5px; width:100%; justify-content:center; }
+        }
+
+        /* Elements */
+        .houses-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:10px; }
+        .house { background:var(--card-bg); border:2px solid #333; padding:10px; border-radius:15px; position:relative; transition:0.3s; font-size:0.85em; text-align:left; }
+        .house.active-turn { border-color:var(--accent); box-shadow:0 0 15px var(--accent); transform:scale(1.05); }
+        .house.dead { opacity:0.4; filter:grayscale(1); border-color:#000; background:#222; }
+        .stat-line { display:flex; justify-content:space-between; align-items:center; margin:2px 0; font-weight:bold; }
+        .hp-bar { background:#222; height:6px; border-radius:3px; overflow:hidden; margin-top:5px; border:1px solid #000; }
+        .hp-fill { background:var(--danger); height:100%; transition:0.5s; }
+        .def-fill { background:#3498db; height:100%; transition:0.5s; }
+        
+        .hand { background:rgba(255,255,255,0.05); padding:10px; border-radius:15px; min-height:80px; display:flex; justify-content:center; flex-wrap:wrap; gap:8px; }
+        .card { width:50px; height:75px; border-radius:8px; line-height:75px; font-size:20px; font-weight:bold; color:white; text-shadow:1px 1px 2px black; cursor:pointer; transition:0.2s; border:2px solid rgba(255,255,255,0.1); text-align:center; position:relative; }
+        .card.selected { transform:translateY(-15px); border-color:var(--accent); box-shadow:0 5px 15px var(--accent); }
+        .card.disabled { opacity:0.4; cursor:not-allowed; }
+        .type-hammer { background:#f39c12; } .type-wood { background:#27ae60; } .type-brick { background:#d35400; } .type-glass { background:#2980b9; } .type-special { background:#8e44ad; background:linear-gradient(135deg, #8e44ad, #e74c3c); }
+
+        #turn-timer { font-size:2em; font-weight:bold; color:var(--danger); margin:0; text-shadow:0 0 10px rgba(233,69,96,0.5); }
+        .action-panel { background:rgba(255,255,255,0.05); padding:10px; border-radius:15px; display:flex; flex-wrap:wrap; justify-content:center; gap:10px; align-items:center; }
+        .spectator-panel { background:rgba(0,0,0,0.5); padding:20px; border-radius:15px; text-align:center; color:#888; font-size:1.2em; border:2px dashed #444; }
+
+        /* Overlays */
+        #scoreboard-screen { position:fixed; inset:0; background:rgba(0,0,0,0.95); z-index:6000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:20px; }
+        .score-list { width:100%; max-width:550px; background:var(--card-bg); border-radius:20px; padding:20px; border:3px solid var(--accent); max-height: 70dvh; overflow-y: auto; }
+        .score-item { display:flex; justify-content:space-between; align-items: center; padding:10px; border-bottom:1px solid #333; font-size:1.1em; text-align: left; }
+        .score-item:nth-child(1) { color: var(--accent); font-weight: bold; font-size:1.3em; background: rgba(241, 196, 15, 0.1); border-radius: 10px; }
+
+        #action-announcer { position:fixed; top:50%; left:50%; transform:translate(-50%, -50%) scale(0.5); background:rgba(0,0,0,0.95); padding:30px 50px; border-radius:20px; border:4px solid var(--accent); z-index:4000; text-align:center; opacity:0; pointer-events:none; transition:0.3s cubic-bezier(0.175,0.885,0.32,1.275); box-shadow:0 10px 40px rgba(0,0,0,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+        #action-announcer.show { transform:translate(-50%, -50%) scale(1); opacity:1; }
+        .announcer-icon { font-size:4.5em; margin-bottom:10px; text-shadow:0 0 20px rgba(255,255,255,0.5); }
+        .announcer-text { font-size:1.5em; font-weight:bold; color:white; }
+        
+        #vote-banner { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(233,69,96,0.95); padding:15px 30px; border-radius:15px; z-index:500; border:2px solid #fff; box-shadow:0 0 20px rgba(0,0,0,0.5); width:80%; max-width:350px; }
+        #notification { position:fixed; top:20px; right:20px; padding:15px 25px; border-radius:8px; background:var(--accent); color:#000; font-weight:bold; z-index:8000; transform:translateX(200%); transition:0.5s; box-shadow:0 5px 15px rgba(0,0,0,0.5); }
+        
+        #color-picker { position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:3000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; }
+        .color-btns { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        .color-btn { width:80px; height:80px; border-radius:15px; border:3px solid white; cursor:pointer; font-size:2em; line-height:75px; text-align:center; }
+        .color-btn:hover { transform:scale(1.1); }
+        
+        #world-score-modal, #how-to-modal { position:fixed; inset:0; background:rgba(0,0,0,0.9); z-index:7000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:20px; }
+    </style>
+</head>
+<body>
+
+    <select id="lang-selector" class="hidden" onchange="changeLang(this.value)">
+        <option value="th">ไทย</option><option value="en">English</option>
+        <option value="zh">中文</option><option value="ja">日本語</option>
+    </select>
+
+    <div id="notification"></div>
+    <div id="action-announcer"><div class="announcer-icon" id="announce-icon">💥</div><div class="announcer-text" id="announce-text"></div></div>
+
+    <div id="color-picker" class="hidden">
+        <h2 id="txt-pick-color">เลือกสีที่ต้องการ / Pick a Color</h2>
+        <div class="color-btns">
+            <div class="color-btn type-hammer" onclick="selectWildColor('hammer')">🔨</div>
+            <div class="color-btn type-wood" onclick="selectWildColor('wood')">🪵</div>
+            <div class="color-btn type-brick" onclick="selectWildColor('brick')">🧱</div>
+            <div class="color-btn type-glass" onclick="selectWildColor('glass')">🍷</div>
+        </div>
+        <button class="btn btn-danger" style="margin-top:20px" onclick="document.getElementById('color-picker').classList.add('hidden')" id="txt-cancel">ยกเลิก / Cancel</button>
+    </div>
+
+    <div id="scoreboard-screen" class="hidden">
+        <h1 style="color:var(--accent); font-size:3em; margin:0;" id="txt-score-title">🏆 SCOREBOARD 🏆</h1>
+        <div class="score-list" id="score-list-content"></div>
+        <p style="font-size:1.2em;" id="txt-auto-return">Auto return to lobby in: <b id="score-timer" style="color:var(--danger)">20</b> s</p>
+        <button class="btn btn-primary" onclick="handleLeaveWaiting()" style="width:200px; font-size:1.2em;" id="txt-btn-return-lobby">กลับ Lobby</button>
+    </div>
+
+    <div id="world-score-modal" class="hidden full-screen">
+        <h1 style="color:var(--accent); margin: 0;">🌍 World Scoreboard</h1>
+        <p style="margin: 0 0 10px 0; opacity: 0.8;">Ranking based on Play & Win Rate</p>
+        <div class="box" style="max-width: 600px; padding: 15px; width: 100%;">
+            <div id="world-score-list" style="max-height: 60vh; overflow-y: auto; text-align: left; display: flex; flex-direction: column; gap: 8px;"></div>
+            <button class="btn btn-danger" style="width: 100%; margin-top: 15px;" onclick="document.getElementById('world-score-modal').classList.add('hidden')">ปิด / Close</button>
+        </div>
+    </div>
+
+    <div id="how-to-modal" class="hidden full-screen">
+        <h1 style="color:var(--primary); margin: 0;">📖 How to Play</h1>
+        <div class="box" style="max-width: 600px; padding: 25px; width: 100%; text-align: left; max-height: 70vh; overflow-y: auto;">
+            <div id="how-to-body" style="line-height: 1.6; font-size: 1.1em;"></div>
+            <button class="btn btn-danger" style="width: 100%; margin-top: 15px;" onclick="document.getElementById('how-to-modal').classList.add('hidden')">เข้าใจแล้ว / Close</button>
+        </div>
+    </div>
+
+    <div id="auth-screen" class="full-screen">
+        <h1 style="color:var(--primary); font-size:3.5em; margin:0; text-shadow: 0 0 15px var(--primary);">CARD AND GUN</h1>
+        <p style="opacity:0.7; font-size: 1.2em;" id="txt-auth-sub">ระบบลงชื่อเข้าใช้</p>
+        
+        <div id="view-menu" class="box">
+            <button class="btn btn-primary" style="width:100%; margin-bottom:10px" onclick="switchAuth('login')" id="txt-btn-login">เข้าสู่ระบบ (Login)</button>
+            <button class="btn" style="width:100%; margin-bottom:10px; background:#fff; color:#000" onclick="switchAuth('register')" id="txt-btn-reg">สมัครสมาชิก (Register)</button>
+            <hr style="opacity:0.2; margin:15px 0">
+            <button class="btn btn-action" style="width:100%" onclick="switchAuth('guest')" id="txt-btn-guest">เล่นแบบผู้เยี่ยมชม (Guest)</button>
+        </div>
+
+        <div id="view-login" class="box hidden">
+            <h3 id="txt-log-title">เข้าสู่ระบบ</h3>
+            <input type="text" id="log-id" placeholder="ID">
+            <div class="input-group"><input type="password" id="log-pass" placeholder="Password"><span class="toggle-pass" onclick="togglePass('log-pass')">👁️</span></div>
+            <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="handleLogin()" id="txt-log-btn">Login</button>
+            <button class="btn" style="width:100%; background:none; color:white; margin-top:5px;" onclick="switchAuth('menu')" id="txt-log-back">ย้อนกลับ</button>
+        </div>
+
+        <div id="view-register" class="box hidden">
+            <h3 id="txt-reg-title">สมัครสมาชิกใหม่</h3>
+            <input type="text" id="reg-user" placeholder="Username">
+            <input type="text" id="reg-id" placeholder="ID (Eng/Num)">
+            <div class="input-group"><input type="password" id="reg-pass" placeholder="Password (Eng + Num + Special)"><span class="toggle-pass" onclick="togglePass('reg-pass')">👁️</span></div>
+            <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="handleRegister()" id="txt-reg-btn">Register</button>
+            <button class="btn" style="width:100%; background:none; color:white; margin-top:5px;" onclick="switchAuth('menu')" id="txt-reg-back">ย้อนกลับ</button>
+        </div>
+
+        <div id="view-guest" class="box hidden">
+            <h3 id="txt-guest-title">ผู้เยี่ยมชม</h3>
+            <input type="text" id="guest-name" placeholder="Name">
+            <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="handleGuest()" id="txt-guest-btn">เข้าเล่นทันที</button>
+            <button class="btn" style="width:100%; background:none; color:white; margin-top:5px;" onclick="switchAuth('menu')" id="txt-guest-back">ย้อนกลับ</button>
+        </div>
+
+        <div class="lang-flags">
+            <span id="flag-th" onclick="changeLang('th')">🇹🇭</span>
+            <span id="flag-en" onclick="changeLang('en')">🇬🇧</span>
+            <span id="flag-zh" onclick="changeLang('zh')">🇨🇳</span>
+            <span id="flag-ja" onclick="changeLang('ja')">🇯🇵</span>
+        </div>
+    </div>
+
+    <div id="admin-screen" class="full-screen hidden">
+        <h1 style="color:var(--danger);">🛡️ Admin Dashboard</h1>
+        <div style="display:flex; flex-wrap:wrap; gap:20px; width:100%; max-width:1000px;">
+            <div class="box" style="flex:1; min-width:300px;"><h3>Manage Rooms</h3><div id="admin-rooms" class="admin-list"></div></div>
+            <div class="box" style="flex:1; min-width:300px;"><h3>Manage Users</h3><div id="admin-users" class="admin-list"></div></div>
+        </div>
+        <button class="btn btn-danger" style="margin-top:20px;" onclick="location.reload()">Logout</button>
+    </div>
+
+    <div id="setup-screen" class="full-screen hidden">
+        <h1 style="color:var(--primary); font-size:2.5em; margin:0;">CARD AND GUN</h1>
+        <p><span id="txt-welcome">ยินดีต้อนรับ</span>, <span id="display-my-name" style="color:var(--accent); font-weight:bold;"></span></p>
+        <div id="view-browser" class="box">
+            <h3 id="txt-room-list-title">🌐 ห้องที่มีอยู่</h3>
+            <div id="room-list" class="room-list"><p style="opacity:0.5">...</p></div>
+            <button class="btn btn-primary" style="width:100%" onclick="switchLobby('create')" id="txt-btn-create">+ สร้างห้องใหม่</button>
+            <button class="btn btn-action" style="width:100%; margin-top:10px;" onclick="document.getElementById('world-score-modal').classList.remove('hidden')">🌍 World Scoreboard</button>
+            <button class="btn" style="width:100%; margin-top:10px; background:#fff; color:#000;" onclick="showHowToPlay()">📖 How to Play</button>
+            <button class="btn btn-danger" style="width:100%; margin-top:10px;" onclick="logout()" id="txt-btn-logout">ออกจากระบบ</button>
+        </div>
+        <div id="view-create" class="box hidden">
+            <h3 id="txt-create-title">🛠 ตั้งค่าห้องใหม่</h3>
+            <input type="text" id="in-room-name" placeholder="Room Name">
+            <div class="input-group"><input type="password" id="in-room-pass" placeholder="Password (Optional)" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'');"><span class="toggle-pass" onclick="togglePass('in-room-pass')">👁️</span></div>
+            
+            <label id="txt-lbl-players">จำนวนผู้เล่น (2-8):</label>
+            <select id="in-max-p"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select>
+            
+            <label id="txt-lbl-time" style="margin-top:10px; display:block;">เวลาในการเล่น (Time Limit):</label>
+            <select id="in-time-limit">
+                <option value="180000">3 นาที</option><option value="300000">5 นาที</option><option value="600000">10 นาที</option>
+                <option value="1200000">20 นาที</option><option value="1800000" selected>30 นาที</option><option value="3600000">1 ชั่วโมง</option>
+                <option value="7200000">2 ชั่วโมง</option><option value="0">ไม่จำกัด (Unlimited)</option>
+            </select>
+
+            <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="handleCreate()" id="txt-create-confirm">ยืนยัน</button>
+            <button class="btn" style="width:100%; background:none; color:white; margin-top:5px;" onclick="switchLobby('browser')" id="txt-create-back">กลับ</button>
+        </div>
+        <div id="view-waiting" class="box hidden">
+            <h2 id="wait-room-title" style="color:var(--accent)"></h2>
+            <div id="player-list" style="margin:20px 0; display:flex; flex-wrap:wrap; justify-content:center; gap:10px;"></div>
+            <div id="host-tools" class="hidden">
+                <hr style="opacity:0.2">
+                <select id="sel-ai-lvl" style="width:60%"><option value="easy">Easy Bot</option><option value="med">Med Bot</option><option value="hard">Hard Bot</option></select>
+                <button class="btn btn-primary" id="add-ai-btn" onclick="handleAddAI()">+ AI</button>
+                <button class="btn btn-primary" id="start-btn" style="width:100%; margin-top:10px" onclick="handleStartGame()" id="txt-start-btn">เริ่มเกม!</button>
+            </div>
+            <p id="guest-msg" class="hidden" id="txt-wait-host">รอหัวหน้าห้องเริ่มเกม...</p>
+            <button class="btn btn-danger" style="width:100%; margin-top:15px;" onclick="handleLeaveWaiting()" id="txt-leave-btn">ออก / ยกเลิกห้อง</button>
+        </div>
+    </div>
+
+    <div id="game-container" class="hidden">
+        <div class="sidebar">
+            <h3 style="margin:0; display:flex; justify-content:space-between; align-items:center;">
+                <span>📜 LOG</span>
+                <span id="global-timer" style="color:var(--accent); font-size:0.9em;"></span>
+            </h3>
+            <div id="log-display" class="log-box"></div>
+            <div id="my-stats-box">
+                <h4 id="my-stats-title" style="margin:0 0 10px 0; color:var(--accent); grid-column:span 2;">Status</h4>
+                <div class="stat-line"><span id="txt-st-hp">HP:</span><span id="stat-hp" style="color:var(--primary)">100</span></div>
+                <div class="stat-line"><span id="txt-st-def">DEF:</span><span id="stat-def" style="color:#3498db">0/30</span></div>
+                <div class="stat-line"><span id="txt-st-atk">ATK:</span><span id="stat-atk" style="color:var(--danger)">0</span></div>
+                <div class="stat-line"><span id="txt-st-coin">COIN:</span><span id="stat-tokens" style="color:var(--accent)">0</span></div>
+            </div>
+            <button class="btn btn-danger" onclick="handleLeaveGamePrompt()" id="txt-leave-game">ออก</button>
+        </div>
+        
+        <div class="main-game">
+            <div id="vote-banner" class="hidden">
+                <h3 style="margin:0 0 5px 0;">⚖️ Vote Kick</h3>
+                Target: <b style="color:var(--accent)"><span id="vote-target-name"></span></b><br>
+                Votes: <span id="vote-count">0</span> / <span id="vote-needed">0</span><br>
+                Time: <b><span id="vote-time">20</span>s</b><br>
+                <button class="btn" style="margin-top:10px; background:#fff; color:#000; width:100%;" id="btn-cast-vote" onclick="handleCastVote()">Vote</button>
+            </div>
+
+            <h2 id="turn-indicator" style="color:var(--accent); margin:0">...</h2>
+            <div id="turn-timer">⏳ 15</div> 
+            <div id="houses-display" class="houses-grid"></div>
+            
+            <div style="background:var(--card-bg); padding:10px 20px; border-radius:20px; border:2px solid var(--primary); display:inline-block; align-self:center;">
+                <small id="txt-center-card">ไพ่ใบกลาง</small><br>
+                <div id="top-card" class="card" style="margin:5px auto;">?</div><br>
+                <div id="action-buttons-group" style="margin-top:10px; display:flex; gap:5px; justify-content:center;">
+                    <button class="btn btn-primary" id="btn-play-selected" onclick="handlePlaySelected()">Play</button>
+                    <button class="btn" style="background:#9b59b6; color:white;" id="btn-draw" onclick="handleDraw()">Draw</button>
+                    <button class="btn btn-danger" id="btn-end-turn" onclick="handleEndTurn()" class="hidden">End</button>
+                </div>
+            </div>
+
+            <div id="hand-display" class="hand"></div>
+
+            <div class="action-panel" id="combat-panel">
+                <div class="action-row">
+                    <button class="btn btn-action" id="btn-roll" onclick="handleRoll()">📦 Gacha (1🪙)</button>
+                </div>
+                <div class="action-row">
+                    <select id="sel-target" style="padding:10px; border-radius:5px; width:auto; margin:0;"></select>
+                    <select id="sel-atk-amt" style="padding:10px; border-radius:5px; width:auto; margin:0;">
+                        <option value="1">1 DMG</option><option value="2">2 DMG</option><option value="5">5 DMG</option>
+                        <option value="10">10 DMG</option><option value="20">20 DMG</option><option value="50">50 DMG</option>
+                    </select>
+                    <button class="btn btn-danger" id="btn-attack" onclick="handleAttack()">⚔️ Attack!</button>
+                </div>
+            </div>
+            
+            <div id="spectator-panel" class="spectator-panel hidden">
+                <div style="font-size:3em; margin-bottom:10px;">👁️</div>
+                <b id="txt-spec-msg">คุณเป็นผู้สังเกตการณ์แล้ว (HP หมด)</b>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, set, get, child, onValue, update, remove, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        // *** ใส่ Config ของคุณ ***
+        const firebaseConfig = {
+            apiKey: "AIzaSyBZJpELuhjjfU6gubTvWC3TqpGniidk7tk",
+            databaseURL: "https://card-on-the-house-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "card-on-the-house",
+            appId: "1:431414803837:web:ac4f8ee6b97adaea3a2014"
+        };
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        // --- State Variables ---
+        let roomID = ""; let myId = sessionStorage.getItem('coh_id'); let myName = sessionStorage.getItem('coh_name');
+        let isHost = false, myCards = [], selectedCardIndexes = [], roomData = null, aiBusy = false; 
+        let hasPlayedCard = false, hasDrawnCard = false, hasActedAction = false, turnTimerInterval = null, voteTimerInterval = null, gameTimerInterval = null, scoreTimerInterval = null;
+        window.lastLogMsg = ""; window.lastAlertTs = 0; window.announcerTimeout = null;
+        let pendingWildPlay = null; window.isEndingMatch = false; window.localHandRound = -1;
+        window.turnStartCache = 0; window.isProcessingTurn = false;
+
+        const types = ['hammer', 'wood', 'brick', 'glass'];
+        const safeBotNames = ["Sompong", "Manee", "Piti", "Chujai", "John", "Alice", "Bob", "Charlie", "David", "Emma", "Jack", "Mali", "Oliver", "Sophia"];
+        
+        window.userStats = {}; window.userRanks = {};
+
+        // --- i18n System (4 Languages) ---
+        const L = {
+            th: { authsub:"ระบบลงชื่อเข้าใช้", logtitle:"เข้าสู่ระบบ", logbtn:"เข้าสู่ระบบ", logback:"ย้อนกลับ", regtitle:"สมัครสมาชิกใหม่", regbtn:"สมัครสมาชิก", regback:"ย้อนกลับ", gstitle:"ผู้เยี่ยมชม", gsbtn:"เข้าเล่นทันที", gsback:"ย้อนกลับ", w:"ยินดีต้อนรับ", c:"+ สร้างห้องใหม่", rltitle:"🌐 ห้องที่มีอยู่", crtitle:"🛠 ตั้งค่าห้องใหม่", crconfirm:"ยืนยัน", crback:"กลับ", wait:"รอหัวหน้าห้องเริ่มเกม...", lbtn:"ออก / ยกเลิกห้อง", sbtn:"เริ่มเกม!", l:"ออกจากระบบ", d:"จั่วไพ่", p:"ลงไพ่", e:"จบเทิร์น", g:"📦 สุ่มพลัง (1🪙)", a:"⚔️ โจมตี!", yturn:"🔔 ตาของคุณ!", wturn:"รอตาของ", full:"ห้องเต็ม", errpass:"รหัสผิด", nrd:"ไม่มีห้องที่เปิดอยู่", mlog:"เข้าสู่ระบบ (Login)", mreg:"สมัครสมาชิก (Register)", mgst:"เล่นแบบผู้เยี่ยมชม (Guest)", leave:"ออก", confirmleave:"คุณต้องการออกจากเกมที่กำลังเล่นอยู่หรือไม่?", spec:"คุณเป็นผู้สังเกตการณ์แล้ว (HP หมด)", salt:"เกลือ (ไม่ได้อะไรเลย)", reton:"กลับ Lobby ในอีก:", lblp:"จำนวนผู้เล่น:", lblt:"เวลาในการเล่น (Time Limit):", scoretitle:"🏆 SCOREBOARD 🏆", dmgTxt: "ดาเมจที่ทำได้", timeTxt: "เวลาเอาชีวิตรอด", rplays:"เล่น", rwins:"ชนะ", ranksc:"แต้ม", cwins: "ชนะการ์ด", cleft: "ไพ่เหลือ",
+                how:"<b>กติกาการเล่น (CARD AND GUN):</b><br><br>1. <b>การลงไพ่:</b> ลงไพ่ที่มี สี หรือ ตัวเลข/สัญลักษณ์ เดียวกับใบกลาง<br>2. <b>การ์ดพิเศษ:</b><br> - 🚫 ข้ามตาคนถัดไป<br> - 🔄 วนกลับทิศทางการเล่น<br> - +2 บังคับคนถัดไปจั่ว 2 ใบและข้ามตา<br> - 🎨 เลือกเปลี่ยนสีไพ่ได้<br> - +4 เปลี่ยนสีไพ่ และบังคับคนถัดไปจั่ว 4 ใบ<br><br>3. <b>สุ่มพลัง (Gacha 1🪙):</b><br> - 💖 ฟื้นฟู HP (10%)<br> - 🛡️ ป้องกัน (40%)<br> - ⚔️ โจมตี (40%)<br> - 🧂 เกลือ (ไม่ได้อะไรเลย 30%)<br><br>4. <b>ชนะการ์ด (ไพ่หมดมือ):</b> จะได้รับ +10 เหรียญ และรีเซ็ตแจกไพ่ใหม่ให้ทุกคน (3->5->6->8->10 ใบ)<br><br>5. <b>การคิดคะแนนตอนจบ:</b> ดาเมจที่ทำได้ x10 + เวลาที่รอดชีวิต(วิ) + ชนะการ์ดx100 - ไพ่ที่เหลือx5"
+            },
+            en: { authsub:"Login System", logtitle:"Login", logbtn:"Login", logback:"Back", regtitle:"Register", regbtn:"Register", regback:"Back", gstitle:"Guest", gsbtn:"Play Now", gsback:"Back", w:"Welcome", c:"+ Create Room", rltitle:"🌐 Available Rooms", crtitle:"🛠 Room Settings", crconfirm:"Confirm", crback:"Back", wait:"Waiting for host...", lbtn:"Leave / Cancel", sbtn:"Start Game!", l:"Logout", d:"Draw", p:"Play", e:"End Turn", g:"📦 Gacha (1🪙)", a:"⚔️ Attack!", yturn:"🔔 Your Turn!", wturn:"Waiting for", full:"Room Full", errpass:"Wrong Pass", nrd:"No active rooms", mlog:"Login", mreg:"Register", mgst:"Play as Guest", leave:"Leave", confirmleave:"Are you sure you want to leave the active game?", spec:"You are spectating (HP 0)", salt:"Salt (Nothing)", reton:"Return to Lobby in:", lblp:"Players:", lblt:"Time Limit:", scoretitle:"🏆 SCOREBOARD 🏆", dmgTxt: "Damage Dealt", timeTxt: "Survival Time", rplays:"Plays", rwins:"Wins", ranksc:"PTS", cwins: "Card Wins", cleft: "Cards Left",
+                how:"<b>How to Play (CARD AND GUN):</b><br><br>1. <b>Play Cards:</b> Match the Color or Number/Symbol of the top card.<br>2. <b>Special Cards:</b><br> - 🚫 Skip next player's turn<br> - 🔄 Reverse play direction<br> - +2 Force next player to draw 2 and skip<br> - 🎨 Wild: Change the color<br> - +4 Wild: Change color and force draw 4<br><br>3. <b>Gacha (1🪙):</b><br> - 💖 Heal HP (10%)<br> - 🛡️ Defense (40%)<br> - ⚔️ Attack (40%)<br> - 🧂 Salt/Nothing (30%)<br><br>4. <b>Card Win (Empty Hand):</b> Get +10 Coins and reset everyone's hand (3->5->6->8->10 cards).<br><br>5. <b>Scoring:</b> Damage x10 + Survival time(sec) + Card Wins x100 - Cards Left x5."
+            },
+            zh: { authsub:"登录系统", logtitle:"登录", logbtn:"登录", logback:"返回", regtitle:"注册", regbtn:"注册", regback:"返回", gstitle:"游客", gsbtn:"立即游玩", gsback:"返回", w:"欢迎", c:"+ 创建房间", rltitle:"🌐 可用房间", crtitle:"🛠 房间设置", crconfirm:"确认", crback:"返回", wait:"等待房主...", lbtn:"离开 / 取消", sbtn:"开始游戏!", l:"登出", d:"抽牌", p:"出牌", e:"结束回合", g:"📦 抽奖 (1🪙)", a:"⚔️ 攻击!", yturn:"🔔 你的回合!", wturn:"等待", full:"房间已满", errpass:"密码错误", nrd:"没有可用房间", mlog:"登录", mreg:"注册", mgst:"游客游玩", leave:"离开", confirmleave:"确定要离开正在进行的游戏吗?", spec:"你是旁观者 (HP 0)", salt:"盐 (无)", reton:"返回大厅:", lblp:"玩家数:", lblt:"时间限制:", scoretitle:"🏆 得分板 🏆", dmgTxt: "造成伤害", timeTxt: "存活时间", rplays:"游玩", rwins:"胜利", ranksc:"分", cwins: "卡牌胜利", cleft: "剩余卡牌",
+                how:"<b>玩法说明 (CARD AND GUN):</b><br><br>1. <b>出牌:</b> 匹配顶层卡牌的颜色或数字/符号。<br>2. <b>特殊卡:</b><br> - 🚫 跳过下家回合<br> - 🔄 反转出牌顺序<br> - +2 强制下家抽2张并跳过<br> - 🎨 变色: 改变当前颜色<br> - +4 变色: 改变颜色并强制下家抽4张<br><br>3. <b>抽奖 (1🪙):</b><br> - 💖 恢复 HP (10%)<br> - 🛡️ 护盾 (40%)<br> - ⚔️ 攻击点数 (40%)<br> - 🧂 盐/什么都没有 (30%)<br><br>4. <b>卡牌胜利 (清空手牌):</b> 获得 +10 金币并重置所有人的手牌 (3->5->6->8->10 张)。<br><br>5. <b>得分计算:</b> 伤害 x10 + 存活时间(秒) + 卡牌胜利 x100 - 剩余卡牌 x5。"
+            },
+            ja: { authsub:"ログインシステム", logtitle:"ログイン", logbtn:"ログイン", logback:"戻る", regtitle:"登録", regbtn:"登録", regback:"戻る", gstitle:"ゲスト", gsbtn:"プレイ", gsback:"戻る", w:"ようこそ", c:"+ 部屋を作成", rltitle:"🌐 部屋一覧", crtitle:"🛠 部屋設定", crconfirm:"確認", crback:"戻る", wait:"ホストを待機中...", lbtn:"退出 / キャンセル", sbtn:"ゲーム開始!", l:"ログアウト", d:"引く", p:"プレイ", e:"ターン終了", g:"📦 ガチャ (1🪙)", a:"⚔️ 攻撃!", yturn:"🔔 あなたの番!", wturn:"待機中", full:"満室", errpass:"パスワードエラー", nrd:"部屋がありません", mlog:"ログイン", mreg:"登録", mgst:"ゲストとしてプレイ", leave:"退出", confirmleave:"進行中のゲームから退出しますか?", spec:"観戦中 (HP 0)", salt:"塩 (ハズレ)", reton:"ロビーに戻る:", lblp:"プレイヤー数:", lblt:"制限時間:", scoretitle:"🏆 スコアボード 🏆", dmgTxt: "与えたダメージ", timeTxt: "生存時間", rplays:"プレイ", rwins:"勝利", ranksc:"点", cwins: "カード勝利", cleft: "残りカード",
+                how:"<b>遊び方 (CARD AND GUN):</b><br><br>1. <b>カードを出す:</b> 場の一番上のカードと同じ色または数字/記号を出します。<br>2. <b>特殊カード:</b><br> - 🚫 スキップ（次の人を飛ばす）<br> - 🔄 リバース（順番を逆回り）<br> - +2 ドローツー（次の人に2枚引かせて飛ばす）<br> - 🎨 ワイルド（好きな色に変更）<br> - +4 ワイルド（色を変更し、次の人に4枚引かせる）<br><br>3. <b>ガチャ (1🪙):</b><br> - 💖 HP回復 (10%)<br> - 🛡️ 防御力 (40%)<br> - ⚔️ 攻撃力 (40%)<br> - 🧂 塩/ハズレ (30%)<br><br>4. <b>カード勝利 (手札ゼロ):</b> +10コインを獲得し、全員の手札をリセットします (3->5->6->8->10枚)。<br><br>5. <b>スコア計算:</b> 与ダメージ x10 + 生存時間(秒) + カード勝利 x100 - 残り手札 x5。"
+            }
+        };
+        let lang = localStorage.getItem('coh_lang') || 'th';
+        
+        function setActiveFlag() { document.querySelectorAll('.lang-flags span').forEach(el => el.classList.remove('active')); const f = document.getElementById('flag-' + lang); if (f) f.classList.add('active'); }
+        window.changeLang = (v) => { lang = v; localStorage.setItem('coh_lang', lang); updateStaticLang(); setActiveFlag(); renderWorldScoreboard(); };
+        window.showHowToPlay = () => { document.getElementById('how-to-body').innerHTML = t('how'); document.getElementById('how-to-modal').classList.remove('hidden'); };
+        const t = (k) => L[lang][k] || k;
+
+        function updateStaticLang() {
+            const els = { 'txt-auth-sub':'authsub', 'txt-log-title':'logtitle', 'txt-log-btn':'logbtn', 'txt-log-back':'logback', 'txt-reg-title':'regtitle', 'txt-reg-btn':'regbtn', 'txt-reg-back':'regback', 'txt-guest-title':'gstitle', 'txt-guest-btn':'gsbtn', 'txt-guest-back':'gsback', 'txt-btn-login':'mlog', 'txt-btn-reg':'mreg', 'txt-btn-guest':'mgst', 'txt-welcome':'w', 'txt-btn-create':'c', 'txt-room-list-title':'rltitle', 'txt-create-title':'crtitle', 'txt-create-confirm':'crconfirm', 'txt-create-back':'crback', 'txt-wait-host':'wait', 'txt-leave-btn':'lbtn', 'txt-start-btn':'sbtn', 'txt-btn-logout':'l', 'btn-play-selected':'p', 'btn-draw':'d', 'btn-end-turn':'e', 'btn-roll':'g', 'btn-attack':'a', 'txt-leave-game':'leave', 'txt-spec-msg':'spec', 'txt-lbl-players':'lblp', 'txt-lbl-time':'lblt', 'txt-score-title':'scoretitle', 'txt-btn-return-lobby':'lbtn', 'txt-how-title':'how' };
+            for (let id in els) { const el = document.getElementById(id); if (el) el.innerText = t(els[id]); }
+        }
+        updateStaticLang(); setActiveFlag();
+
+        // Data Sync & Rank Calc
+        onValue(ref(db, 'users'), snap => {
+            const users = snap.val() || {}; window.userStats = users;
+            let ranked = Object.keys(users).filter(k => !users[k].isGuest && k !== 'Admin').map(k => ({ uid: k, score: users[k].stats ? (users[k].stats.score || 0) : 0, obj: users[k] })).sort((a,b) => b.score - a.score);
+            ranked.forEach((item, index) => { window.userRanks[item.uid] = index + 1; });
+            renderWorldScoreboard(ranked);
+            if(myId && myName) { document.getElementById('display-my-name').innerHTML = `${myName} ${getRankHtml(myId, false)}`; }
+        });
+
+        function getRankHtml(uid, isBot) {
+            if(isBot) return "";
+            if(uid.startsWith("guest_")) return `<span class="rank-badge">[Guest]</span>`;
+            if(window.userRanks && window.userRanks[uid]) return `<span class="rank-badge">[#${window.userRanks[uid]}]</span>`;
+            return `<span class="rank-badge">[Unranked]</span>`;
+        }
+
+        function renderWorldScoreboard(ranked) {
+            const list = document.getElementById('world-score-list'); if(!list) return; list.innerHTML = "";
+            if(!ranked || ranked.length === 0) return list.innerHTML = "<p>No Data</p>";
+            ranked.forEach((item, idx) => {
+                let medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `[${idx+1}]`));
+                let stats = item.obj.stats || {plays:0, wins:0, score:0};
+                list.innerHTML += `<div class="list-item" style="border-left:4px solid var(--accent);">
+                    <div><b style="font-size:1.1em;">${medal} ${item.obj.username}</b><br><small style="color:#aaa;">${t('rplays')}: ${stats.plays} | ${t('rwins')}: ${stats.wins}</small></div>
+                    <div style="color:var(--accent); font-weight:bold; font-size:1.2em;">${stats.score} <small style="font-size:0.6em; color:#fff;">${t('ranksc')}</small></div>
+                </div>`;
+            });
+        }
+
+        if (myId && myName) { setupPresence(); showLobby(); }
+
+        // --- 0. Auth --- (Minified)
+        window.switchAuth=(v)=>{document.getElementById('view-menu').classList.toggle('hidden',v!=='menu');document.getElementById('view-login').classList.toggle('hidden',v!=='login');document.getElementById('view-register').classList.toggle('hidden',v!=='register');document.getElementById('view-guest').classList.toggle('hidden',v!=='guest');};
+        window.togglePass=(id)=>{const input=document.getElementById(id);input.type=input.type==='password'?'text':'password';};
+        window.handleRegister=async()=>{const user=document.getElementById('reg-user').value.trim();const id=document.getElementById('reg-id').value.trim();const pass=document.getElementById('reg-pass').value;if(!user||!id||!pass)return;const snapshot=await get(child(ref(db),'users'));if(snapshot.exists()&&snapshot.val()[id])return alert("ID in use");await set(ref(db,'users/'+id),{username:user,password:pass,status:'offline'});switchAuth('login');};
+        window.handleLogin=async()=>{const id=document.getElementById('log-id').value.trim();const pass=document.getElementById('log-pass').value;if(id==='Admin'&&pass==='Admin@264455'){document.getElementById('auth-screen').classList.add('hidden');document.getElementById('admin-screen').classList.remove('hidden');loadAdminData();return;}const snapshot=await get(child(ref(db),`users/${id}`));if(snapshot.exists()&&snapshot.val().password===pass){myId=id;myName=snapshot.val().username;sessionStorage.setItem('coh_id',myId);sessionStorage.setItem('coh_name',myName);setupPresence();showLobby();}else alert(t('errpass'));};
+        window.handleGuest=()=>{const name=document.getElementById('guest-name').value.trim();if(!name)return;myId="guest_"+Math.random().toString(36).substr(2,9);myName=name;sessionStorage.setItem('coh_id',myId);sessionStorage.setItem('coh_name',myName);set(ref(db,`users/${myId}`),{username:myName,status:'online',isGuest:true});onDisconnect(ref(db,`users/${myId}`)).remove();showLobby();};
+        window.logout=()=>{if(myId)update(ref(db,`users/${myId}`),{status:'offline'});sessionStorage.clear();location.reload();};
+        function setupPresence(){const userRef=ref(db,`users/${myId}`);update(userRef,{status:'online'});onDisconnect(userRef).update({status:'offline'});}
+
+        // --- Admin Dashboard ---
+        function loadAdminData(){onValue(ref(db,'rooms'),(snap)=>{const list=document.getElementById('admin-rooms');list.innerHTML="";const rooms=snap.val();if(!rooms)return list.innerHTML="<p>ไม่มีห้อง</p>";Object.keys(rooms).forEach(id=>{list.innerHTML+=`<div class="list-item"><span><b>${id}</b> (${rooms[id].status})</span><button class="btn btn-danger btn-sm" onclick="adminDeleteRoom('${id}')">DEL</button></div>`;});});onValue(ref(db,'users'),(snap)=>{const list=document.getElementById('admin-users');list.innerHTML="";const users=snap.val();if(!users)return;Object.keys(users).forEach(id=>{if(id==='Admin')return;const u=users[id];const sClass=u.status==='online'?'status-online':(u.status==='playing'?'status-playing':'status-offline');list.innerHTML+=`<div class="list-item"><div><b>${u.username}</b> <small>(${id})</small><br><small class="${sClass}">● ${u.status}</small></div><button class="btn btn-danger btn-sm" onclick="adminDeleteUser('${id}')">ลบ</button></div>`;});});}
+        window.adminDeleteRoom=(id)=>{if(confirm("Delete?"))remove(ref(db,`rooms/${id}`));}; window.adminDeleteUser=(id)=>{if(confirm("Delete?"))remove(ref(db,`users/${id}`));};
+
+        // --- 1. Lobby Browser ---
+        function showLobby() {
+            document.getElementById('auth-screen').classList.add('hidden'); document.getElementById('setup-screen').classList.remove('hidden'); document.getElementById('display-my-name').innerHTML = `${myName} ${getRankHtml(myId, false)}`;
+            onValue(ref(db, 'rooms'), (snap) => {
+                const list = document.getElementById('room-list'); list.innerHTML = ""; const rooms = snap.val();
+                if (!rooms) { list.innerHTML = `<p style='opacity:0.5; padding:10px 0;'>${t('nrd')}</p>`; return; }
+                const now = Date.now(); let activeCount = 0;
+                Object.keys(rooms).forEach(id => {
+                    const r = rooms[id]; if (!r.lastActive || (now - r.lastActive > 150000)) { remove(ref(db, 'rooms/' + id)); return; }
+                    if (!r.config || r.status !== 'waiting') return;
+                    activeCount++; const pCount = r.players ? Object.keys(r.players).length : 0;
+                    list.innerHTML += `<div class="list-item"><div><b>${id}</b> ${r.config.pass ? '🔒' : ''}<br><small>${pCount}/${r.config.maxP}</small></div><button class="btn btn-primary btn-sm" onclick="handleJoin('${id}')">${t('j')}</button></div>`;
+                });
+                if(activeCount === 0) list.innerHTML = `<p style='opacity:0.5; padding:10px 0;'>${t('nrd')}</p>`;
+            });
+        }
+        window.switchLobby = (v) => { document.getElementById('view-browser').classList.toggle('hidden', v !== 'browser'); document.getElementById('view-create').classList.toggle('hidden', v !== 'create'); document.getElementById('view-waiting').classList.toggle('hidden', v !== 'waiting'); };
+        window.handleCreate = async () => { const name = document.getElementById('in-room-name').value.toUpperCase().trim(); const pass = document.getElementById('in-room-pass').value; let maxP = parseInt(document.getElementById('in-max-p').value) || 4; let tL = parseInt(document.getElementById('in-time-limit').value); if(!name)return; roomID = name; await set(ref(db, 'rooms/' + name), { config: { pass, maxP, timeLimit: tL, hostUid: myId }, status: 'waiting', lastActive: Date.now(), direction: 1, topCard: { type: 'hammer', num: 5 }, currentTurn: myId, log: "Start!" }); handleJoin(name); };
+        window.handleJoin = (id) => { roomID = id; onValue(ref(db, `rooms/${id}`), async (snap) => { const data = snap.val(); if (!data) return; if (data.config.pass && !data.players?.[myId]) { const p = prompt("Password:"); if (p !== data.config.pass) return alert(t('errpass')); } if (!data.players?.[myId]) { const pCount = Object.keys(data.players || {}).length; if (pCount >= data.config.maxP) return alert(t('full')); await update(ref(db, `rooms/${id}/players/${myId}`), { name: myName, hp: 100, defPts: 0, atkPts: 0, tokens: 0, handCount: 0, isBot: false, active: true, dmgDealt: 0, cardWins: 0 }); } roomData = data; isHost = data.config.hostUid === myId; update(ref(db, `users/${myId}`), { status: 'playing' }); switchLobby('waiting'); startRoomListener(); }, { onlyOnce: true }); };
+        window.handleLeaveWaiting = () => { update(ref(db, `users/${myId}`), { status: 'online' }); if (isHost) remove(ref(db, `rooms/${roomID}`)); else remove(ref(db, `rooms/${roomID}/players/${myId}`)); location.reload(); };
+
+        window.handleLeaveGamePrompt = () => {
+            if(confirm(t('confirmleave'))) {
+                update(ref(db, `users/${myId}`), { status: 'online' }); 
+                if(isHost) remove(ref(db, `rooms/${roomID}`)); else remove(ref(db, `rooms/${roomID}/players/${myId}`));
+                location.reload();
+            }
+        };
+
+        window.handleKickGame = async (uid) => {
+            if(!confirm("เตะผู้เล่นนี้ออกจากเกม?")) return;
+            const pName = roomData.players[uid].name;
+            let nextTurn = roomData.currentTurn;
+            if (roomData.currentTurn === uid) {
+                const alive = Object.keys(roomData.players).filter(k => k !== uid && roomData.players[k].hp > 0);
+                if(alive.length > 0) nextTurn = alive[(alive.indexOf(uid) + 1) % alive.length];
+            }
+            await update(ref(db, `rooms/${roomID}`), { currentTurn: nextTurn, turnStartedAt: serverTimestamp(), log: `👢 ${pName} ถูก Host เตะออกจากห้อง!` });
+            await remove(ref(db, `rooms/${roomID}/players/${uid}`));
+        };
+
+        // --- Special Cards Engine ---
+        function getGenCard() {
+            const r = Math.random();
+            if (r < 0.75) return { type: types[Math.floor(Math.random()*4)], num: Math.floor(Math.random()*10) };
+            if (r < 0.90) return { type: types[Math.floor(Math.random()*4)], num: ['🚫', '🔄', '+2'][Math.floor(Math.random()*3)] };
+            return { type: 'special', num: ['🎨', '+4'][Math.floor(Math.random()*2)] };
+        }
+        function canPlayCard(myCard, topCard) {
+            if (myCard.type === 'special') return true;
+            return (myCard.type === topCard.type || myCard.num === topCard.num);
+        }
+
+        // --- 2. Game Display ---
+        function startRoomListener() {
+            onValue(ref(db, `rooms/${roomID}`), (snap) => {
+                const data = snap.val();
+                if (data === null || (data.status === 'waiting' && !data.players?.[myId])) { update(ref(db, `users/${myId}`), { status: 'online' }); location.reload(); return; }
+                if (data.status === 'playing' && !data.players?.[myId]) { update(ref(db, `users/${myId}`), { status: 'online' }); location.reload(); return; }
+                roomData = data; updateLobbyUI(data);
+
+                if (data.status === 'playing') {
+                    document.getElementById('setup-screen').classList.add('hidden'); document.getElementById('game-container').classList.remove('hidden');
+                    
+                    if (data.resetHands && data.resetHands.ts !== window.localHandRound) {
+                        window.localHandRound = data.resetHands.ts;
+                        if (data.players[myId] && data.players[myId].hp > 0 && !data.players[myId].isBot) {
+                            myCards = Array.from({length: data.resetHands.size}, () => getGenCard());
+                            update(ref(db, `rooms/${roomID}/players/${myId}`), { handCount: data.resetHands.size });
+                            hasPlayedCard = false; hasDrawnCard = false; selectedCardIndexes = [];
+                        }
+                        if (isHost) {
+                            let botUpdates = {};
+                            Object.keys(data.players).forEach(uid => { if (data.players[uid].isBot && data.players[uid].hp > 0) botUpdates[`players/${uid}/handCount`] = data.resetHands.size; });
+                            if (Object.keys(botUpdates).length > 0) update(ref(db, `rooms/${roomID}`), botUpdates);
+                        }
+                    }
+
+                    if (data.currentTurn !== window.lastTurnTracker || data.turnStartedAt !== window.turnStartCache) {
+                        hasPlayedCard = false; hasDrawnCard = false; hasActedAction = false; selectedCardIndexes = []; window.isProcessingTurn = false;
+                        window.lastTurnTracker = data.currentTurn; window.turnStartCache = data.turnStartedAt;
+                        
+                        if (data.currentTurn === myId && data.pendingDraw?.target === myId && !data.players[myId].isBot) {
+                            const amt = data.pendingDraw.amt; for(let i=0; i<amt; i++) myCards.push(getGenCard());
+                            update(ref(db, `rooms/${roomID}`), { [`players/${myId}/handCount`]: myCards.length, pendingDraw: null }).then(() => finishTurn(`😭 ${myName} โดนจั่ว ${amt} ใบและข้ามตา`, {}, 1, true)); return; 
+                        }
+                    }
+                    if (data.actionAlert && data.actionAlert.ts !== window.lastAlertTs) { window.lastAlertTs = data.actionAlert.ts; triggerAnnouncer(data.actionAlert.icon, data.actionAlert.text, data.actionAlert.color); }
+                    renderGame();
+                }
+                
+                if (data.status === 'scoreboard') {
+                    document.getElementById('game-container').classList.add('hidden');
+                    renderScoreboard(data.scoreboard);
+                }
+            });
+        }
+
+        function triggerAnnouncer(icon, text, color) {
+            const ann = document.getElementById('action-announcer'); ann.classList.remove('show');
+            setTimeout(() => { document.getElementById('announce-icon').innerText = icon; document.getElementById('announce-text').innerText = text; ann.style.borderColor = color || 'var(--accent)'; ann.classList.add('show'); clearTimeout(window.announcerTimeout); window.announcerTimeout = setTimeout(() => ann.classList.remove('show'), 3000); }, 50);
+        }
+
+        function updateLobbyUI(data) {
+            document.getElementById('wait-room-title').innerText = roomID;
+            const pList = document.getElementById('player-list'); pList.innerHTML = "";
+            Object.keys(data.players).forEach(uid => { 
+                let kickBtn = (isHost && uid !== myId) ? `<span style="cursor:pointer; color:#e94560; margin-left:10px" onclick="handleKickLobby('${uid}')">❌</span>` : ""; 
+                pList.innerHTML += `<div style="background:var(--primary); color:#000; padding:5px 15px; border-radius:20px; font-weight:bold; display:flex; align-items:center;">${data.players[uid].name} ${getRankHtml(uid, data.players[uid].isBot)} ${kickBtn}</div>`; 
+            });
+            if (isHost) { document.getElementById('host-tools').classList.remove('hidden'); document.getElementById('guest-msg').classList.add('hidden'); document.getElementById('start-btn').disabled = Object.keys(data.players).length < 2; }
+        }
+
+        function formatTime(ms) {
+            let totalS = Math.max(0, Math.floor(ms/1000)); let m = Math.floor(totalS/60); let s = totalS % 60;
+            return `${m}:${s < 10 ? '0'+s : s}`;
+        }
+
+        function renderGame() {
+            const d = roomData; const isMyTurn = d.currentTurn === myId; const me = d.players[myId] || {hp:0, defPts:0, atkPts:0, tokens:0};
+            document.getElementById('turn-indicator').innerText = isMyTurn ? t('yturn') : `${t('wturn')} ${d.players[d.currentTurn]?.name || 'Unknown'}`;
+            
+            clearInterval(gameTimerInterval); window.isEndingMatch = false;
+            if (d.config.timeLimit > 0) {
+                gameTimerInterval = setInterval(() => {
+                    const remain = d.startTime + d.config.timeLimit - Date.now();
+                    if (remain <= 0) {
+                        document.getElementById('global-timer').innerText = "00:00";
+                        if (isHost && d.status === 'playing' && !window.isEndingMatch) { window.isEndingMatch = true; endMatch("⏱️ หมดเวลา! สรุปคะแนนสูงสุด"); }
+                    } else { document.getElementById('global-timer').innerText = formatTime(remain); }
+                }, 1000);
+            } else { document.getElementById('global-timer').innerText = "∞"; }
+
+            if (d.log && window.lastLogMsg !== d.log) {
+                const logBox = document.getElementById('log-display'); const entry = document.createElement('div');
+                entry.innerHTML = d.log; entry.style.borderBottom = "1px solid rgba(255,255,255,0.1)"; entry.style.paddingBottom = "8px"; entry.style.marginBottom = "8px";
+                logBox.prepend(entry); window.lastLogMsg = d.log; while (logBox.children.length > 30) logBox.removeChild(logBox.lastChild);
+            }
+            
+            document.getElementById('stat-hp').innerText = me.hp; document.getElementById('stat-def').innerText = `${me.defPts}/30`;
+            document.getElementById('stat-atk').innerText = me.atkPts; document.getElementById('stat-tokens').innerText = me.tokens;
+
+            if (me.hp <= 0) {
+                document.getElementById('action-buttons-group').classList.add('hidden');
+                document.getElementById('hand-display').classList.add('hidden');
+                document.getElementById('combat-panel').classList.add('hidden');
+                document.getElementById('spectator-panel').classList.remove('hidden');
+            }
+
+            const grid = document.getElementById('houses-display'); grid.innerHTML = ""; const sel = document.getElementById('sel-target'); sel.innerHTML = "";
+            Object.keys(d.players).forEach(uid => {
+                const p = d.players[uid]; 
+                let hostKickBtn = (isHost && uid !== myId && p.hp > 0) ? `<span style="cursor:pointer; color:#e94560; margin-left:10px" onclick="handleKickGame('${uid}')">❌</span>` : "";
+                const voteBtn = (uid !== myId && !p.isBot && p.hp > 0) ? `<button class="btn btn-danger btn-sm" style="padding: 2px 5px; font-size: 0.7em;" onclick="handleStartVote('${uid}')">Vote Kick</button>` : "";
+                
+                grid.innerHTML += `<div class="house ${uid === d.currentTurn ? 'active-turn' : ''} ${p.hp <= 0 ? 'dead' : ''}">
+                    <div class="stat-line"><span style="color:var(--primary)">${p.name} ${getRankHtml(uid, p.isBot)} ${hostKickBtn}</span> <div>${voteBtn} <small>🃏${p.handCount}</small></div></div>
+                    <div class="stat-line"><span>❤️ HP:</span><span style="color:var(--danger)">${p.hp}</span></div>
+                    <div class="stat-line"><span>🛡️ DEF:</span><span style="color:#3498db">${p.defPts}/30</span></div>
+                    <div class="stat-line"><span>⚔️ ATK:</span><span style="color:var(--danger)">${p.atkPts}</span></div>
+                    <div class="stat-line"><span>🪙 Coin:</span><span style="color:var(--accent)">${p.tokens}</span></div>
+                    <div class="hp-bar"><div class="hp-fill" style="width:${p.hp}%"></div></div>
+                    <div class="hp-bar" style="margin-top:2px; height:4px"><div class="def-fill" style="width:${(p.defPts/30)*100}%"></div></div>
+                </div>`;
+                if (uid !== myId && p.hp > 0) sel.innerHTML += `<option value="${uid}">${p.name} (HP:${p.hp})</option>`;
+            });
+
+            document.getElementById('top-card').className = `card type-${d.topCard.type}`; document.getElementById('top-card').innerText = d.topCard.num;
+
+            if (me.hp > 0) {
+                const handDiv = document.getElementById('hand-display'); handDiv.innerHTML = "";
+                myCards.forEach((c, i) => {
+                    const el = document.createElement('div'); el.className = `card type-${c.type} ${selectedCardIndexes.includes(i) ? 'selected' : ''} ${(!isMyTurn || hasPlayedCard) ? 'disabled' : ''}`;
+                    el.innerText = c.num; el.onclick = () => { if(isMyTurn && !hasPlayedCard) toggleSelectCard(i); }; handDiv.appendChild(el);
+                });
+
+                document.getElementById('btn-play-selected').style.display = (isMyTurn && !hasPlayedCard && selectedCardIndexes.length > 0) ? 'inline-block' : 'none';
+                document.getElementById('btn-draw').style.display = (isMyTurn && !hasPlayedCard && !hasDrawnCard) ? 'inline-block' : 'none';
+                document.getElementById('btn-end-turn').classList.toggle('hidden', !(isMyTurn && (hasPlayedCard || hasDrawnCard)));
+
+                document.getElementById('btn-roll').disabled = !isMyTurn || me.tokens < 1;
+                document.getElementById('btn-attack').disabled = !isMyTurn || hasActedAction || me.atkPts < 1;
+            }
+
+            // --- Server Timestamp based Timer 15s ---
+            clearInterval(turnTimerInterval);
+            if(d.status === 'playing' && me.hp > 0) {
+                turnTimerInterval = setInterval(() => {
+                    const elapsed = Date.now() - d.turnStartedAt;
+                    const timeLeft = Math.max(0, 15 - Math.floor(elapsed / 1000));
+                    document.getElementById('turn-timer').innerText = `⏳ ${timeLeft}`;
+                    
+                    if (timeLeft <= 0 && isMyTurn && !me.isBot && !window.isProcessingTurn) {
+                        window.isProcessingTurn = true; clearInterval(turnTimerInterval);
+                        if (!hasPlayedCard && !hasDrawnCard) {
+                            myCards.push(getGenCard()); hasPlayedCard=true; hasDrawnCard=true;
+                            finishTurn(`⏳ หมดเวลา! ถูกบังคับจั่วและข้ามตา`, { [`players/${myId}/handCount`]: myCards.length });
+                        } else { finishTurn(`✅ ${roomData.players[myId].name} ถูกระบบบังคับจบเทิร์น`); }
+                    }
+                }, 200);
+            }
+            processVoteSystem();
+            if (isHost && d.players[d.currentTurn]?.isBot && !aiBusy && d.status === 'playing') { aiBusy = true; runAILogic(); }
+        }
+
+        // --- Voting System ---
+        window.handleStartVote = (uid) => { if (roomData.activeVote) return notify("มีการโหวตอื่นอยู่!"); update(ref(db, `rooms/${roomID}/activeVote`), { targetId: uid, endTime: Date.now() + 20000, voters: { [myId]: true } }); };
+        window.handleCastVote = () => { if (!roomData.activeVote) return; const hasVoted = roomData.activeVote.voters && roomData.activeVote.voters[myId]; if (hasVoted) remove(ref(db, `rooms/${roomID}/activeVote/voters/${myId}`)); else update(ref(db, `rooms/${roomID}/activeVote/voters`), { [myId]: true }); };
+        function processVoteSystem() {
+            clearInterval(voteTimerInterval); const banner = document.getElementById('vote-banner');
+            if (roomData.activeVote) {
+                banner.classList.remove('hidden'); const tName = roomData.players[roomData.activeVote.targetId]?.name || 'Unknown';
+                document.getElementById('vote-target-name').innerText = tName;
+                const rCount = Object.keys(roomData.players).filter(id => !roomData.players[id].isBot).length;
+                const vNeed = Math.floor(rCount / 2) + 1; const curV = roomData.activeVote.voters ? Object.keys(roomData.activeVote.voters).length : 0;
+                document.getElementById('vote-count').innerText = curV; document.getElementById('vote-needed').innerText = vNeed;
+                document.getElementById('btn-cast-vote').innerText = (roomData.activeVote.voters && roomData.activeVote.voters[myId]) ? "Cancel" : "Vote";
+
+                voteTimerInterval = setInterval(() => {
+                    const tl = Math.max(0, Math.floor((roomData.activeVote.endTime - Date.now()) / 1000)); document.getElementById('vote-time').innerText = tl;
+                    if (isHost) {
+                        if (curV >= vNeed) { remove(ref(db, `rooms/${roomID}/activeVote`)); let next = roomData.currentTurn; if (roomData.currentTurn === roomData.activeVote.targetId) { const alive = Object.keys(roomData.players).filter(uid => uid !== roomData.activeVote.targetId && roomData.players[uid].hp > 0); if(alive.length > 0) next = alive[(alive.indexOf(roomData.activeVote.targetId) + 1) % alive.length]; } update(ref(db, `rooms/${roomID}`), { currentTurn: next, turnStartedAt: serverTimestamp(), log: `👢 ${tName} ถูกโหวตเตะ!` }); remove(ref(db, `rooms/${roomID}/players/${roomData.activeVote.targetId}`)); }
+                        else if (tl <= 0) { remove(ref(db, `rooms/${roomID}/activeVote`)); update(ref(db, `rooms/${roomID}`), { log: `⏱️ โหวตเตะ ${tName} ไม่ผ่าน` }); }
+                    }
+                }, 1000);
+            } else banner.classList.add('hidden');
+        }
+
+        // --- 3. Mechanics ---
+        window.handleStartGame = () => update(ref(db, `rooms/${roomID}`), { status: 'playing', log: "เริ่มเกม!", startTime: Date.now(), turnStartedAt: serverTimestamp(), resetHands: { round: 0, size: 3, ts: Date.now() } });
+
+        function toggleSelectCard(idx) {
+            const pos = selectedCardIndexes.indexOf(idx); if (pos > -1) selectedCardIndexes.splice(pos, 1);
+            else { if (selectedCardIndexes.length > 0 && myCards[selectedCardIndexes[0]].num !== myCards[idx].num) return notify("ต้องเลือกไพ่เลขเหมือนกัน!"); selectedCardIndexes.push(idx); }
+            renderGame();
+        }
+
+        window.handlePlaySelected = () => {
+            const first = myCards[selectedCardIndexes[0]];
+            if (canPlayCard(first, roomData.topCard)) {
+                if (first.type === 'special') { pendingWildPlay = { indexes: [...selectedCardIndexes], num: first.num }; document.getElementById('color-picker').classList.remove('hidden'); return; }
+                executePlay(selectedCardIndexes, first.type, first.num);
+            } else notify("ไพ่ไม่ตรงใบกลาง!");
+        };
+
+        window.selectWildColor = (color) => { document.getElementById('color-picker').classList.add('hidden'); executePlay(pendingWildPlay.indexes, color, pendingWildPlay.num); pendingWildPlay = null; };
+
+        function executePlay(indexes, newType, newNum) {
+            const count = indexes.length; indexes.sort((a,b)=>b-a).forEach(i => myCards.splice(i, 1));
+            selectedCardIndexes = []; hasPlayedCard = true;
+            
+            const newTop = { type: newType, num: newNum };
+            let extraUpdates = { topCard: newTop, [`players/${myId}/tokens`]: roomData.players[myId].tokens + count, [`players/${myId}/handCount`]: myCards.length };
+            let step = 1; let actionText = "";
+
+            if (newNum === '🚫') { step = 2; actionText = "(ข้าม)"; }
+            if (newNum === '🔄') { const alive = Object.keys(roomData.players).filter(k => roomData.players[k].hp > 0).length; if(alive === 2) step = 2; else extraUpdates.direction = (roomData.direction || 1) * -1; actionText = "(วนกลับ)"; }
+            if (newNum === '+2') { extraUpdates.pendingDraw = { target: getNextPlayer(1, roomData.direction||1), amt: 2 }; actionText = "(บังคับจั่ว 2 ใบ)"; }
+            if (newNum === '+4') { extraUpdates.pendingDraw = { target: getNextPlayer(1, roomData.direction||1), amt: 4 }; actionText = "(บังคับจั่ว 4 ใบ)"; }
+
+            let logMsg = `🃏 ${roomData.players[myId].name} ลงไพ่ ${newNum} ${actionText}`;
+            if (myCards.length === 0) {
+                const nextRound = (roomData.resetHands?.round || 0) + 1; const newSize = [3, 5, 6, 8, 10][Math.min(nextRound, 4)];
+                extraUpdates.resetHands = { round: nextRound, size: newSize, ts: Date.now() };
+                extraUpdates[`players/${myId}/tokens`] = roomData.players[myId].tokens + count + 10;
+                extraUpdates[`players/${myId}/cardWins`] = (roomData.players[myId].cardWins || 0) + 1;
+                logMsg += `\n🎉 ทิ้งไพ่หมดมือ! (+10🪙) ล้างไพ่รับ ${newSize} ใบ`;
+                extraUpdates.actionAlert = { icon: '🎉', text: `${myName} ทิ้งไพ่หมดมือ! รีเซ็ตไพ่ใหม่!`, color: 'var(--accent)', ts: Date.now() };
+            }
+
+            update(ref(db, `rooms/${roomID}`), { ...extraUpdates, log: logMsg }).then(() => {
+                if (step === 2 || newNum === '+2' || newNum === '+4') finishTurn(`✅ จบเทิร์นอัตโนมัติ`, {}, step); else renderGame(); 
+            });
+        }
+
+        window.handleDraw = () => {
+            myCards.push(getGenCard()); hasDrawnCard = true; selectedCardIndexes = [];
+            update(ref(db, `rooms/${roomID}`), { [`players/${myId}/handCount`]: myCards.length, log: `💤 ${roomData.players[myId].name} จั่ว 1 ใบ` });
+        };
+
+        window.handleEndTurn = () => finishTurn(`✅ ${roomData.players[myId].name} จบเทิร์น`);
+
+        window.handleRoll = () => {
+            const p = roomData.players[myId]; const updates = { [`players/${myId}/tokens`]: p.tokens - 1 };
+            const r = Math.random() * 100; let msg = "", icon="", col="", textAlert="";
+            
+            if (r < 10) { updates[`players/${myId}/hp`] = Math.min(100, p.hp + 10); textAlert=`${p.name} ฮีล +10`; icon='💖'; col='#e84393'; }
+            else if (r < 50) { const pts = Math.floor(Math.random()*5)+1; updates[`players/${myId}/defPts`] = Math.min(30, p.defPts + pts); textAlert=`${p.name} ป้องกัน +${pts}`; icon='🛡️'; col='#3498db'; }
+            else if (r < 90) { const pts = Math.floor(Math.random()*5)+1; updates[`players/${myId}/atkPts`] = p.atkPts + pts; textAlert=`${p.name} โจมตี +${pts}`; icon='⚔️'; col='var(--danger)'; }
+            else { textAlert=`${p.name} ${t('salt')}`; icon='🧂'; col='#aaaaaa'; }
+            
+            update(ref(db, `rooms/${roomID}`), { ...updates, log: `📦 ${textAlert}`, actionAlert: { icon: icon, text: textAlert, color: col, ts: Date.now() } });
+        };
+
+        window.handleAttack = () => {
+            const amt = parseInt(document.getElementById('sel-atk-amt').value); const tId = document.getElementById('sel-target').value;
+            const p = roomData.players[myId]; const t = roomData.players[tId];
+            if (p.atkPts < amt) return notify("แต้มโจมตีไม่พอ!"); if (!tId) return notify("เลือกเป้าหมาย");
+            
+            const updates = { [`players/${myId}/atkPts`]: p.atkPts - amt };
+            updates[`players/${myId}/dmgDealt`] = (p.dmgDealt || 0) + amt;
+
+            let rem = amt; let def = t.defPts; let hp = t.hp;
+            if (def > 0) { if (def >= rem) { def -= rem; rem = 0; } else { rem -= def; def = 0; } }
+            if (rem > 0) hp = Math.max(0, hp - rem);
+            updates[`players/${tId}/defPts`] = def; updates[`players/${tId}/hp`] = hp;
+            
+            if (hp <= 0) { updates[`players/${tId}/deathTime`] = Date.now(); if (t.isBot) updates[`players/${tId}`] = null; }
+            hasActedAction = true; 
+            update(ref(db, `rooms/${roomID}`), { ...updates, log: `💥 ${p.name} ยิง ${amt} ใส่ ${t.name}!`, actionAlert: { icon: '💥', text: `${p.name} โจมตี ${t.name} (-${amt})!`, color: 'var(--danger)', ts: Date.now() } }).then(()=>{
+                if(hp <= 0 && isHost) checkMatchEnd(updates);
+            });
+        };
+
+        function checkMatchEnd(extraUpdates = {}) {
+            const alive = Object.keys(roomData.players).filter(uid => (extraUpdates[`players/${uid}/hp`] !== undefined ? extraUpdates[`players/${uid}/hp`] : roomData.players[uid].hp) > 0);
+            if (alive.length <= 1) { window.isEndingMatch = true; endMatch(`🎉 เกมจบแล้ว!`); }
+        }
+
+        async function finishTurn(logMsg, extra = {}, step = 1, forceSkip = false) {
+            aiBusy = false; window.isProcessingTurn = false; clearInterval(turnTimerInterval); const next = getNextPlayer(step, roomData.direction || 1);
+            const alive = Object.keys(roomData.players).filter(uid => (extra[`players/${uid}/hp`] !== undefined ? extra[`players/${uid}/hp`] : roomData.players[uid].hp) > 0);
+            
+            if (alive.length <= 1) { window.isEndingMatch = true; return endMatch(logMsg, extra); }
+            const updates = { currentTurn: next, log: logMsg, lastActive: Date.now(), turnStartedAt: serverTimestamp(), ...extra };
+            await update(ref(db, `rooms/${roomID}`), updates);
+        }
+        function getNextPlayer(steps = 1, dir = 1) { const p = Object.keys(roomData.players).filter(uid => roomData.players[uid].hp > 0); let idx = p.indexOf(roomData.currentTurn); idx = (idx + (dir * steps) + p.length * 10) % p.length; return p[idx]; }
+
+        // --- Scoreboard End Match ---
+        async function endMatch(logMsg, extraUpdates = {}) {
+            clearInterval(gameTimerInterval); clearInterval(turnTimerInterval);
+            const now = Date.now();
+            
+            const scores = Object.keys(roomData.players).map(uid => {
+                const p = roomData.players[uid]; const p_hp = extraUpdates[`players/${uid}/hp`] !== undefined ? extraUpdates[`players/${uid}/hp`] : p.hp;
+                const st = p_hp > 0 ? (now - roomData.startTime) : (p.deathTime - roomData.startTime);
+                const dmg = p.dmgDealt || 0; const cWins = p.cardWins || 0; const cLeft = p.handCount || 0;
+                
+                // Score Formula: Damage x 10 + Time(sec) + CardWins x 100 - CardsLeft x 5
+                const totalScore = Math.floor(st / 1000) + (dmg * 10) + (cWins * 100) - (cLeft * 5);
+                return { name: p.name, time: st, hp: p_hp, dmg: dmg, cWins: cWins, cLeft: cLeft, score: totalScore, uid: uid, isBot: p.isBot };
+            });
+            scores.sort((a,b) => b.score - a.score);
+            const winnerUid = scores[0]?.uid;
+
+            // Host saves stats
+            if (isHost) {
+                const allRealPlayers = scores.filter(s => !s.isBot && !s.uid.startsWith("guest"));
+                allRealPlayers.forEach(s => {
+                    let cStats = window.userStats[s.uid]?.stats || { plays: 0, wins: 0, score: 0 };
+                    cStats.plays += 1; if (s.uid === winnerUid) cStats.wins += 1;
+                    cStats.score = (cStats.wins * 50) + (cStats.plays * 10);
+                    update(ref(db, `users/${s.uid}/stats`), cStats);
+                });
+            }
+
+            await update(ref(db, `rooms/${roomID}`), { ...extraUpdates, status: 'scoreboard', scoreboard: scores, log: logMsg });
+        }
+
+        function renderScoreboard(scores) {
+            document.getElementById('txt-auto-return').innerHTML = `${t('reton')} <b id="score-timer" style="color:var(--danger)">20</b> s`;
+            const list = document.getElementById('score-list-content'); list.innerHTML = "";
+            scores.forEach((s, idx) => {
+                const timeStr = formatTime(s.time);
+                const medal = idx === 0 ? '👑' : (s.hp > 0 ? '🏆' : '💀');
+                list.innerHTML += `<div class="score-item">
+                    <div><span>${medal} ${s.name}</span><br><small style="font-size:0.75em; color:#aaa;">${t('dmgTxt')}: ${s.dmg} | ${t('timeTxt')}: ${timeStr} <br> 🃏 ${t('cwins')}: ${s.cWins} | 🎴 ${t('cleft')}: ${s.cLeft}</small></div>
+                    <div style="color:var(--accent); font-weight:bold;">${s.score} PTS</div>
+                </div>`;
+            });
+            document.getElementById('scoreboard-screen').classList.remove('hidden');
+            let tLeft = 20; clearInterval(scoreTimerInterval);
+            scoreTimerInterval = setInterval(() => {
+                tLeft--; document.getElementById('score-timer').innerText = tLeft;
+                if (tLeft <= 0) { clearInterval(scoreTimerInterval); handleLeaveWaiting(); }
+            }, 1000);
+        }
+
+        // --- 4. AI ---
+        window.handleAddAI = () => {
+            const pCount = Object.keys(roomData.players || {}).length; if (pCount >= roomData.config.maxP) return; const lvl = document.getElementById('sel-ai-lvl').value;
+            const existN = Object.values(roomData.players||{}).map(p=>p.name.split(' ')[0]); let avail = safeBotNames.filter(n=>!existN.includes(n)); let bName = (avail.length>0 ? avail[Math.floor(Math.random()*avail.length)] : "Bot") + ` (${lvl})`;
+            update(ref(db, `rooms/${roomID}/players/bot_${Math.random().toString(36).substr(2,4)}`), { name: bName, hp: 100, defPts: 0, atkPts: 0, tokens: 0, handCount: 7, isBot: true, botLevel: lvl, active: true, dmgDealt: 0, cardWins: 0 });
+        };
+
+        async function runAILogic() {
+            await new Promise(r => setTimeout(r, 1500));
+            const botId = roomData.currentTurn; const bot = roomData.players[botId]; if (!bot || !bot.isBot) { aiBusy = false; return; }
+            let updates = {}; let logMsg = `🤖 ${bot.name} `; let alertData = null; let step = 1;
+
+            if (roomData.pendingDraw?.target === botId) {
+                const amt = roomData.pendingDraw.amt; updates[`players/${botId}/handCount`] = bot.handCount + amt; updates.pendingDraw = null;
+                finishTurn(`${bot.name} โดนจั่ว ${amt} ใบและข้ามตา`, updates, 1, true); return;
+            }
+
+            // AI Gacha
+            let curTk = bot.tokens, curAtk = bot.atkPts, curDef = bot.defPts, curHp = bot.hp, count = 0; let lastIcon='📦', lastCol='var(--accent)', lastText=`AI สุ่มพลัง!`;
+            while(curTk > 0) {
+                curTk--; count++; const r = Math.random()*100;
+                if(r<10) { curHp=Math.min(100,curHp+10); lastIcon='💖'; lastCol='#e84393'; lastText=`ฮีล +10`; } 
+                else if(r<50) { curDef=Math.min(30,curDef+5); lastIcon='🛡️'; lastCol='#3498db'; lastText=`ป้องกัน +5`; } 
+                else if(r<90) { curAtk+=5; lastIcon='⚔️'; lastCol='var(--danger)'; lastText=`โจมตี +5`; } 
+                else { lastIcon='🧂'; lastCol='#aaaaaa'; lastText=`ได้เกลือ!`; }
+            }
+            if(count > 0) { updates[`players/${botId}/tokens`]=curTk; updates[`players/${botId}/defPts`]=curDef; updates[`players/${botId}/atkPts`]=curAtk; updates[`players/${botId}/hp`]=curHp; logMsg += `สุ่ม ${count} ที, `; alertData = { icon: lastIcon, text: `AI: ${lastText}`, color: lastCol, ts: Date.now() }; }
+
+            // AI Attack
+            const targets = Object.keys(roomData.players).filter(uid => uid !== botId && roomData.players[uid].hp > 0);
+            if (targets.length > 0) {
+                let tId = null; let dmg = 0; const botAtk = updates[`players/${botId}/atkPts`] !== undefined ? updates[`players/${botId}/atkPts`] : bot.atkPts;
+                const getChunk = (val) => [50, 20, 10, 5, 2, 1].find(c => c <= val) || 0;
+                if (bot.botLevel === 'easy' && botAtk >= 2) { targets.sort((a,b)=>roomData.players[a].hp-roomData.players[b].hp); tId=targets[0]; dmg=getChunk(botAtk); }
+                else if (bot.botLevel === 'med' && botAtk >= 5) { targets.sort((a,b)=>(roomData.players[a].hp+roomData.players[a].defPts)-(roomData.players[b].hp+roomData.players[b].defPts)); tId=targets[0]; let ehp = roomData.players[tId].hp+roomData.players[tId].defPts; if(botAtk>=ehp) dmg=getChunk(ehp+5); else dmg=getChunk(botAtk); }
+                else if (bot.botLevel === 'hard') { targets.sort((a,b)=>(roomData.players[a].hp+roomData.players[a].defPts)-(roomData.players[b].hp+roomData.players[b].defPts)); let killed = false; for(let t of targets){ let ehp = roomData.players[t].hp+roomData.players[t].defPts; if(botAtk>=ehp){ tId=t; dmg=getChunk(ehp+5); killed=true; break; } } if(!killed && botAtk >= 10){ targets.sort((a,b)=>roomData.players[b].atkPts-roomData.players[a].atkPts); tId=targets[0]; dmg=getChunk(botAtk); } }
+                if (tId && dmg > 0) {
+                    updates[`players/${botId}/atkPts`] = botAtk - dmg;
+                    updates[`players/${botId}/dmgDealt`] = (bot.dmgDealt || 0) + dmg;
+                    const t=roomData.players[tId]; let rem=dmg; let def=t.defPts; let thp=t.hp;
+                    if(def>0){if(def>=rem){def-=rem;rem=0;}else{rem-=def;def=0;}} if(rem>0) thp=Math.max(0,thp-rem);
+                    updates[`players/${tId}/defPts`]=def; updates[`players/${tId}/hp`]=thp;
+                    if(thp <= 0) { updates[`players/${tId}/deathTime`] = Date.now(); if(t.isBot) updates[`players/${tId}`] = null; }
+                    logMsg += `ยิง ${roomData.players[tId].name} (-${dmg}), `; alertData = { icon: '💥', text: `${bot.name} โจมตี ${roomData.players[tId].name} (-${dmg})!`, color: 'var(--danger)', ts: Date.now() };
+                }
+            }
+
+            const aliveCheck = Object.keys(roomData.players).filter(uid => (updates[`players/${uid}/hp`] !== undefined ? updates[`players/${uid}/hp`] : roomData.players[uid].hp) > 0);
+            if(aliveCheck.length <= 1) { if(alertData) updates.actionAlert=alertData; window.isEndingMatch = true; return endMatch(logMsg, updates); }
+
+            // AI Play Card
+            await new Promise(r => setTimeout(r, 1000));
+            if (Math.random() > 0.3) {
+                let matchType = roomData.topCard.type; let matchNum = Math.floor(Math.random()*10); let actTxt = ""; const rAct = Math.random();
+                if(rAct > 0.8) { matchNum = ['🚫', '🔄', '+2'][Math.floor(Math.random()*3)]; } else if(rAct > 0.95) { matchType = types[Math.floor(Math.random()*4)]; matchNum = '+4'; }
+                
+                updates.topCard = { type: matchType, num: matchNum }; 
+                let bH = Math.max(0, bot.handCount - 1);
+                if (bH === 0) {
+                    const nr = (roomData.resetHands?.round || 0) + 1; const ns = [3, 5, 6, 8, 10][Math.min(nr, 4)];
+                    updates.resetHands = { round: nr, size: ns, ts: Date.now() };
+                    updates[`players/${botId}/tokens`] = (updates[`players/${botId}/tokens`] ?? bot.tokens) + 1 + 10;
+                    updates[`players/${botId}/cardWins`] = (bot.cardWins || 0) + 1;
+                    logMsg += `ลงไพ่หมดมือ! 🎉 (+10🪙) ล้างไพ่รับ ${ns} ใบ`;
+                    alertData = { icon: '🎉', text: `${bot.name} ทิ้งไพ่หมดมือ! รีเซ็ตไพ่ใหม่!`, color: 'var(--accent)', ts: Date.now() };
+                } else {
+                    updates[`players/${botId}/tokens`] = (updates[`players/${botId}/tokens`] ?? bot.tokens) + 1;
+                    updates[`players/${botId}/handCount`] = bH; 
+                    if(matchNum==='🚫') { step=2; actTxt="(ข้าม)"; } else if(matchNum==='🔄') { const al=Object.keys(roomData.players).filter(k=>roomData.players[k].hp>0).length; if(al===2) step=2; else updates.direction=(roomData.direction||1)*-1; actTxt="(วน)"; } else if(matchNum==='+2') { updates.pendingDraw={target:getNextPlayer(1,roomData.direction||1), amt:2}; actTxt="(+2)"; } else if(matchNum==='+4') { updates.pendingDraw={target:getNextPlayer(1,roomData.direction||1), amt:4}; actTxt="(+4)"; }
+                    logMsg += `ลงไพ่ ${matchNum} ${actTxt}`;
+                }
+            } else { updates[`players/${botId}/handCount`] = bot.handCount + 1; logMsg += `จั่วไพ่ข้ามตา.`; }
+            
+            if (alertData) updates.actionAlert = alertData;
+            finishTurn(logMsg, updates, step);
+        }
+
+        function notify(msg) { const n = document.getElementById('notification'); n.innerText = msg; n.style.transform = "translateX(0)"; setTimeout(() => n.style.transform = "translateX(200%)", 3000); }
+    </script>
+</body>
+</html>
